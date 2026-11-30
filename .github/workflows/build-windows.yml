@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Build Windows application
 
 on:
   push:
@@ -8,67 +8,78 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
-    name: Windows / NSIS installer
+    name: Windows x64 · tests, EXE, real launch
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: app
-
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Python 3.12 x64
+        uses: actions/setup-python@v5
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
-
-      - name: Build installer (NSIS)
-        shell: bash
-        run: npm run build:win 2>&1 | tee build.log
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-
-      - name: Show build log on failure
-        if: failure()
-        shell: bash
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install application and test tools
+        run: python -m pip install --editable ".[dev]"
+      - name: Run all tests, including native UI and real Excel files
+        run: python -m pytest -q --junitxml=artifacts/tests.xml
+      - name: Build standalone Windows EXE
+        run: python packaging/build.py
+      - name: Launch packaged EXE, open examples and navigate both directions
+        shell: pwsh
         run: |
-          if [ -f build.log ]; then
-            echo "::group::electron-builder log (last 120 lines)"
-            tail -n 120 build.log
-            echo "::endgroup::"
-            MSG=$(tail -n 40 build.log | tr '\r' ' ' | tr '\n' '|')
-            echo "::error title=Build failed::${MSG:0:3800}"
-          fi
-
-      - name: Upload installer artifact
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $process = Start-Process -FilePath "dist/Sravnenie.exe" -ArgumentList '--smoke-test', '--smoke-output', 'artifacts/smoke-result.json' -PassThru
+          if (-not $process.WaitForExit(120000)) {
+            Stop-Process -Id $process.Id -Force
+            throw "Packaged application did not finish within 120 seconds"
+          }
+          if ($process.ExitCode -ne 0) { throw "EXE smoke test failed: exit $($process.ExitCode)" }
+          if (-not (Test-Path artifacts/smoke-result.json)) { throw "EXE did not write its smoke result" }
+          $result = Get-Content artifacts/smoke-result.json -Raw | ConvertFrom-Json
+          Get-Content artifacts/smoke-result.json
+          if (-not $result.ok) { throw "EXE smoke test reported failure" }
+      - name: Add checksum and launch instructions
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/Sravnenie.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Sravnenie.exe" | Set-Content -Encoding utf8 dist/SHA256SUMS.txt
+          Copy-Item packaging/START-WINDOWS.txt dist/START-WINDOWS.txt
+      - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
-          name: Sravnenie-Setup
+          name: Sravnenie-Windows-x64
           path: |
-            app/dist/*.exe
-            app/dist/*.exe.blockmap
-            app/dist/latest.yml
+            dist/Sravnenie.exe
+            dist/SHA256SUMS.txt
+            dist/START-WINDOWS.txt
           if-no-files-found: error
-
-      - name: Publish release (only for v* tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+          retention-days: 30
+      - name: Upload test report and application screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            app/dist/*.exe
-            app/dist/latest.yml
-          generate_release_notes: true
+          name: Sravnenie-QA
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Build summary
+        if: always()
+        shell: pwsh
+        run: |
+          "## Completely new Python / Qt desktop application" >> $env:GITHUB_STEP_SUMMARY
+          "Download **Sravnenie-Windows-x64**, extract it, and run **Sravnenie.exe**. Python, Excel and Node.js are not required." >> $env:GITHUB_STEP_SUMMARY
+          "The QA artifact includes test results and a screenshot from the actual packaged EXE." >> $env:GITHUB_STEP_SUMMARY
