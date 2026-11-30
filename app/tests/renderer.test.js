@@ -36,7 +36,7 @@ test('renderer: загружает две книги и показывает в�
   assert.match(window.document.getElementById('summary-count').textContent, /1 пар найдено/);
   assert.equal(window.document.querySelectorAll('#sheetA .product-row').length, 1);
   assert.equal(window.document.querySelectorAll('#sheetB .product-row').length, 1);
-  assert.equal(window.document.querySelector('#sheetA tr:first-child td:not(.row-no)').colSpan, 2);
+  assert.equal(window.document.querySelector('#sheetA tr:nth-of-type(1) td:not(.row-no)').colSpan, 2);
   assert.equal(window.document.querySelectorAll('.excel-image[src^="data:image/png"]').length, 2);
   const matchButton = window.document.querySelector('#sheetA .match-action');
   assert.equal(matchButton.disabled, false);

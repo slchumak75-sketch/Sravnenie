@@ -34,18 +34,22 @@ function renderSide(key) {
   (side.model.sheets||[]).forEach((sh,si)=>{
     const imageRows=new Map();for(const im of sh.images||[]){if(!imageRows.has(im.row))imageRows.set(im.row,[]);imageRows.get(im.row).push(im)}
     const covered=new Set();for(const m of sh.merges||[])for(let rr=m.r0;rr<=m.r1;rr++)for(let cc=m.c0;cc<=m.c1;cc++)if(rr!==m.r0||cc!==m.c0)covered.add(`${rr}:${cc}`);
-    const visible=(sh.rows||[]).filter(row=>row.cells?.some(c=>textValue(c).trim() || c.img?.length) || imageRows.has(row.r));
+    const visible=(sh.rows||[]).filter(row=>!row.hidden&&(row.cells?.some(c=>textValue(c).trim() || c.img?.length) || imageRows.has(row.r)));
     if(!visible.length)return;
     const section=document.createElement('section'); section.className='sheet-block';
     const caption=document.createElement('div'); caption.className='sheet-caption'; caption.textContent=sh.name || `Лист ${si+1}`;
     const count=document.createElement('span');count.textContent=`${visible.length.toLocaleString('ru-RU')} строк`;caption.append(count);section.append(caption);
     const table=document.createElement('table');table.className='sheet-table';
+    const maxCol=Math.min(24,Math.max(0,...visible.flatMap(row=>[...(row.cells||[]).map(c=>c.c||0),...(imageRows.get(row.r)||[]).map(im=>im.col||0)])));
+    const colgroup=document.createElement('colgroup');const numberCol=document.createElement('col');numberCol.style.width='35px';colgroup.append(numberCol);
+    for(let c=0;c<=maxCol;c++){const col=document.createElement('col');const excelWidth=sh.colWidths?.[c]||sh.defaultColWidth||8.43;col.style.width=`${Math.max(35,Math.min(420,excelWidth*7.2))}px`;colgroup.append(col)}
+    const actionCol=document.createElement('col');actionCol.style.width='100px';colgroup.append(actionCol);table.append(colgroup);
     for(const row of visible){
-      const tr=document.createElement('tr');tr.dataset.row=`${si}:${row.r}`;
+      const tr=document.createElement('tr');tr.dataset.row=`${si}:${row.r}`;if(row.height>0)tr.style.height=`${Math.max(20,Math.min(160,row.height*4/3))}px`;
       const ids=pmap.get(`${si}:${row.r}`)||[];
       if(ids.length){tr.classList.add('product-row');tr.id=`${key}-p-${ids[0]}`;}
       const num=document.createElement('td');num.className='row-no';num.textContent=String((row.r||0)+1);tr.append(num);
-      const cellList=row.cells||[], anchors=imageRows.get(row.r)||[];const last=Math.min(24,Math.max(...cellList.map(c=>c.c||0),0,...anchors.map(im=>im.col||0)));
+      const cellList=row.cells||[], anchors=imageRows.get(row.r)||[];const last=maxCol;
       const byCol=new Map(cellList.map(c=>[c.c,c]));
       for(let col=0;col<=last;col++){
         const c=byCol.get(col);if(covered.has(`${row.r}:${col}`))continue;
@@ -60,8 +64,9 @@ function renderSide(key) {
     }
     section.append(table);host.append(section);
   });
+  const imageLookup=new Map(lazyImages.map(item=>[item.image,item]));
   const loadImage=async item=>{try{if(!imageCache.has(`${item.side}:${item.index}`))imageCache.set(`${item.side}:${item.index}`,api.invoke('getImage',{side:item.side,index:item.index}).then(r=>r?.dataUrl||''));const src=await imageCache.get(`${item.side}:${item.index}`);if(src)item.image.src=src;}catch(e){item.image.alt='Изображение недоступно';}};
-  if(typeof IntersectionObserver==='function'){const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){const item=lazyImages.find(x=>x.image===entry.target);if(item)loadImage(item);observer.unobserve(entry.target)}},{root:host,rootMargin:'300px'});lazyImages.forEach(x=>observer.observe(x.image));}
+  if(typeof IntersectionObserver==='function'){const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){const item=imageLookup.get(entry.target);if(item)loadImage(item);observer.unobserve(entry.target)}},{root:host,rootMargin:'300px'});lazyImages.forEach(x=>observer.observe(x.image));}
   else lazyImages.forEach(loadImage);
 }
 async function compare(){
