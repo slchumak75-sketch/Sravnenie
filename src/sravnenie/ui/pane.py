@@ -27,6 +27,7 @@ class WorkbookPane(QFrame):
         names = QVBoxLayout()
         names.setSpacing(1)
         self.filename = QLabel("Файл не выбран")
+        self.filename.setTextFormat(Qt.TextFormat.PlainText)
         self.filename.setObjectName("filename")
         self.filename.setMinimumWidth(40)
         self.filename.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

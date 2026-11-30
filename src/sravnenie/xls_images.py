@@ -1,6 +1,6 @@
 """Read BIFF8/OfficeArt picture anchors; xlrd supplies all cells and styles.
 
-Only JPEG/PNG/DIB pictures are supported. Unsupported drawings are skipped;
+Only JPEG/PNG pictures are supported. Unsupported drawings are skipped;
 no macros, links, ActiveX, or other embedded objects are ever executed.
 """
 from __future__ import annotations

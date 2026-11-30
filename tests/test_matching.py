@@ -3,7 +3,7 @@ from threading import Event
 
 import pytest
 
-from sravnenie.domain import Cell, CellStyle, Merge, Product, Sheet, Workbook
+from sravnenie.domain import Cell, CellStyle, Product, Sheet, Workbook
 from sravnenie.matching import Cancelled, TooManyMatches, compare_names, extract_products, normalize_name
 
 

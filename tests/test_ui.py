@@ -1,5 +1,4 @@
 """Real Qt events, not DOM mocks. Also run against the supplied price lists."""
-import os
 from pathlib import Path
 
 import pytest

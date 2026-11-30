@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from sravnenie.domain import Border, Cell, CellStyle, Merge, Product, Sheet, Workbook, display_value
+from sravnenie.domain import Cell, CellStyle, Merge, Product, Sheet, Workbook, display_value
 from sravnenie.export import result_csv, save_result
-from sravnenie.layout import GUTTER, WorkbookGeometry, column_letter
+from sravnenie.layout import WorkbookGeometry, column_letter
 from sravnenie.matching import compare_names
 
 

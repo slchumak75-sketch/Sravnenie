@@ -1,16 +1,15 @@
 """Safe, read-only Excel import with source formatting and product photographs."""
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import datetime
 from io import BytesIO
 import math
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 from threading import Event
 import warnings
 from zipfile import ZipFile, BadZipFile
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from PIL import Image
 import openpyxl
@@ -62,6 +61,8 @@ def read_workbook(path: str | Path, cancel: Event | None = None) -> Workbook:
         if not book.products:
             book.warnings.append("Не найдена колонка «Наименование». Таблица открыта для просмотра, сравнение недоступно.")
         return book
+    except DefusedXmlException as error:
+        raise ValueError("Не удалось прочитать Excel: небезопасные XML-сущности в файле запрещены.") from error
     except (xlrd.XLRDError, BadZipFile, ET.ParseError, KeyError) as error:
         raise ValueError(f"Не удалось прочитать Excel: {error}. Возможно, файл повреждён или защищён паролем.") from error
 

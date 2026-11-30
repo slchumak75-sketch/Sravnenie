@@ -1,6 +1,4 @@
-from datetime import datetime
 from io import BytesIO
-from pathlib import Path
 from threading import Event
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -119,3 +117,20 @@ def test_missing_invalid_and_cancelled_input(tmp_path):
     cancel.set()
     with pytest.raises(Cancelled):
         read_workbook(example_paths()[0], cancel)
+
+
+def test_xml_entities_are_rejected_before_openpyxl(tmp_path):
+    path = tmp_path / 'entities.xlsx'
+    raw = openpyxl.Workbook()
+    raw.active.append(['Наименование', 'Цена'])
+    raw.active.append(['Аллюр 100', 10])
+    raw.save(path)
+    with ZipFile(path) as source:
+        files = {info.filename: source.read(info.filename) for info in source.infolist()}
+    xml = files['xl/workbook.xml']
+    files['xl/workbook.xml'] = b'<!DOCTYPE workbook [<!ENTITY unsafe "entity">]>' + xml
+    with ZipFile(path, 'w', ZIP_DEFLATED) as output:
+        for name, content in files.items():
+            output.writestr(name, content)
+    with pytest.raises(ValueError, match='Не удалось прочитать Excel'):
+        read_workbook(path)
