@@ -73,7 +73,7 @@ function showMatches(from,id){
   if(!matches.length)return;
   const best=matches[0],target=other.products[best.index];if(!target)return;
   document.querySelectorAll('.target-row').forEach(x=>x.classList.remove('target-row'));
-  const el=document.getElementById(`${otherKey}-p-${best.index}`);if(el){el.classList.add('target-row');el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});}
+  const el=document.getElementById(`${otherKey}-p-${best.index}`);if(el){el.classList.add('target-row');el.scrollIntoView?.({behavior:'smooth',block:'center',inline:'center'});}
   const source=side.products[id];status(`Совпадение ${Math.round(best.score*100)}%: ${source.name} ↔ ${target.name}`,true);
 }
 $('recompare').addEventListener('click',compare);$('threshold').addEventListener('change',()=>{if(sides.A.file&&sides.B.file)compare()});
