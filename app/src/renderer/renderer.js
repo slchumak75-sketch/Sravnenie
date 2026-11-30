@@ -1,7 +1,8 @@
 'use strict';
 // Fresh renderer: spreadsheet readers and comparison engine remain in the trusted main process.
 const api = window.sravnenie;
-const sides = { A: { file: null, model: null, products: [], matches: new Map() }, B: { file: null, model: null, products: [], matches: new Map() } };
+const sides = { A: { file: null, model: null, products: [], matches: new Map(), imageSizes: [] }, B: { file: null, model: null, products: [], matches: new Map(), imageSizes: [] } };
+const imageCache = new Map();
 const $ = (id) => document.getElementById(id);
 let busy = false;
 function status(text, ready = false) { $('status').textContent = text; $('status').parentElement.classList.toggle('ready', ready); }
@@ -16,7 +17,8 @@ async function openFile(key, path) {
   status(`Читаю ${path.split(/[\\/]/).pop()}…`);
   const r = await api.invoke('openFile', {path, side:key});
   if (!r?.ok) { status(`Не удалось открыть файл: ${r?.error || 'неизвестная ошибка'}`); return; }
-  Object.assign(sides[key], {file:r.file,model:r.model,products:r.products,matches:new Map()});
+  for(const cacheKey of imageCache.keys())if(cacheKey.startsWith(`${key}:`))imageCache.delete(cacheKey);
+  Object.assign(sides[key], {file:r.file,model:r.model,products:r.products,matches:new Map(),imageSizes:r.imageSizes||[]});
   $(`meta${key}`).textContent = `${r.file.name} · ${r.products.length.toLocaleString('ru-RU')} позиций`;
   $(`drop${key}`).classList.add('loaded');
   renderSide(key);
@@ -28,8 +30,11 @@ function renderSide(key) {
   const side=sides[key], host=$(`sheet${key}`); host.replaceChildren();
   if(!side.model) return;
   const pmap=productMap(side);
+  const lazyImages=[];
   (side.model.sheets||[]).forEach((sh,si)=>{
-    const visible=(sh.rows||[]).filter(row=>row.cells?.some(c=>textValue(c).trim() || c.img?.length));
+    const imageRows=new Map();for(const im of sh.images||[]){if(!imageRows.has(im.row))imageRows.set(im.row,[]);imageRows.get(im.row).push(im)}
+    const covered=new Set();for(const m of sh.merges||[])for(let rr=m.r0;rr<=m.r1;rr++)for(let cc=m.c0;cc<=m.c1;cc++)if(rr!==m.r0||cc!==m.c0)covered.add(`${rr}:${cc}`);
+    const visible=(sh.rows||[]).filter(row=>row.cells?.some(c=>textValue(c).trim() || c.img?.length) || imageRows.has(row.r));
     if(!visible.length)return;
     const section=document.createElement('section'); section.className='sheet-block';
     const caption=document.createElement('div'); caption.className='sheet-caption'; caption.textContent=sh.name || `Лист ${si+1}`;
@@ -40,12 +45,13 @@ function renderSide(key) {
       const ids=pmap.get(`${si}:${row.r}`)||[];
       if(ids.length){tr.classList.add('product-row');tr.id=`${key}-p-${ids[0]}`;}
       const num=document.createElement('td');num.className='row-no';num.textContent=String((row.r||0)+1);tr.append(num);
-      const cellList=row.cells||[];const last=Math.min(24,Math.max(...cellList.map(c=>c.c||0),0));
+      const cellList=row.cells||[], anchors=imageRows.get(row.r)||[];const last=Math.min(24,Math.max(...cellList.map(c=>c.c||0),0,...anchors.map(im=>im.col||0)));
       const byCol=new Map(cellList.map(c=>[c.c,c]));
       for(let col=0;col<=last;col++){
-        const c=byCol.get(col); if(c?.mcRaw && c.mcRaw>1) continue;
-        const td=document.createElement('td');td.textContent=textValue(c);td.title=td.textContent;
+        const c=byCol.get(col);if(covered.has(`${row.r}:${col}`))continue;
+        const td=document.createElement('td');td.textContent=textValue(c);td.title=td.textContent;if(c?.mc)td.colSpan=c.mc+1;if(c?.mr)td.rowSpan=c.mr+1;
         const st=side.model.styles?.xfs?.[c?.s]; if(st){const font=st.font||{};const fill=st.fill||{};if(font.color)td.style.color=font.color;if(font.bold)td.style.fontWeight='700';if(font.italic)td.style.fontStyle='italic';if(font.size)td.style.fontSize=`${font.size}px`;if(fill.fg)td.style.backgroundColor=fill.fg;if(st.alignment?.horizontal)td.style.textAlign=st.alignment.horizontal;if(st.borders){for(const edge of ['left','right','top','bottom'])if(st.borders[edge]?.style)td.style[`border${edge[0].toUpperCase()}${edge.slice(1)}`]=`1px solid ${st.borders[edge].color||'#cbd3df'}`;}}
+        for(const im of anchors.filter(x=>(x.col||0)===col)){const image=document.createElement('img');image.className='excel-image';image.alt='Фото товара';image.loading='lazy';const size=side.imageSizes[im.imgIndex]||[];if(size[0])image.style.maxWidth=`${Math.min(180,size[0])}px`;if(size[1])image.style.maxHeight=`${Math.min(110,size[1])}px`;td.append(image);lazyImages.push({image,index:im.imgIndex,side:key});}
         if(ids.length && side.products[ids[0]]?.name && td.textContent.trim()===side.products[ids[0]].name.trim())td.classList.add('product-name');
         tr.append(td);
       }
@@ -54,6 +60,9 @@ function renderSide(key) {
     }
     section.append(table);host.append(section);
   });
+  const loadImage=async item=>{try{if(!imageCache.has(`${item.side}:${item.index}`))imageCache.set(`${item.side}:${item.index}`,api.invoke('getImage',{side:item.side,index:item.index}).then(r=>r?.dataUrl||''));const src=await imageCache.get(`${item.side}:${item.index}`);if(src)item.image.src=src;}catch(e){item.image.alt='Изображение недоступно';}};
+  if(typeof IntersectionObserver==='function'){const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){const item=lazyImages.find(x=>x.image===entry.target);if(item)loadImage(item);observer.unobserve(entry.target)}},{root:host,rootMargin:'300px'});lazyImages.forEach(x=>observer.observe(x.image));}
+  else lazyImages.forEach(loadImage);
 }
 async function compare(){
   const a=sides.A,b=sides.B;if(!a.file||!b.file){status('Загрузите оба прайс-листа');return}
